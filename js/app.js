@@ -111,14 +111,11 @@ async function compress(file) {
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.82).split(',')[1];
 }
-function post(payload, onp) {
-  return new Promise((res, rej) => {
-    const x = new XMLHttpRequest(); x.open('POST', SCRIPT_URL); x.timeout = 120000;
-    x.upload.onprogress = e => { if (e.lengthComputable) onp(e.loaded / e.total); };
-    x.onload = () => { try { const j = JSON.parse(x.responseText); j.ok ? res() : rej(new Error(j.error)); } catch (e) { rej(e); } };
-    x.onerror = x.ontimeout = () => rej(new Error('net'));
-    x.send(JSON.stringify(payload));
-  });
+async function post(payload) {
+  /* কোনো কাস্টম হেডার নেই, তাই ব্রাউজার preflight (OPTIONS) পাঠায় না — Apps Script এটি সাপোর্ট করে না */
+  const r = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify(payload) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'সার্ভার ত্রুটি');
 }
 
 /* প্রোগ্রেস রিং: ছবির বাম-নিচ থেকে শুরু, ঘুরে একই জায়গায় এসে মিলবে */
@@ -159,14 +156,18 @@ $('pvs').onclick = async () => {
   goDown();
   const prog = makeProg(paths[1], d.querySelector('.pct'));
 
-  let ok = false;
+  let ok = false, why = '';
   try {
     const data = await compress(it.f); prog.set(10);
     const payload = { code: teacher.code, data };
-    try { await post(payload, v => prog.set(10 + v * 78)); }
-    catch (e) { prog.set(12); await post(payload, v => prog.set(10 + v * 78)); }
-    ok = true; prog.set(100);
-  } catch (e) { ok = false; }
+    let cur = 10;
+    const creep = setInterval(() => { cur += (88 - cur) * 0.05; prog.set(cur); }, 150);
+    try {
+      try { await post(payload); }
+      catch (e) { await wait(900); await post(payload); }
+      ok = true; prog.set(100);
+    } finally { clearInterval(creep); }
+  } catch (e) { ok = false; why = String((e && e.message) || e).slice(0, 90); console.error(e); }
 
   if (ok) {
     await prog.done; pic.classList.add('done');
@@ -177,7 +178,7 @@ $('pvs').onclick = async () => {
     prog.stop(); pic.classList.add('bad');
     d.querySelector('.pct').textContent = '✕';
     await wait(300);
-    bubbleIn('দুঃখিত, আপলোড হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
+    bubbleIn('দুঃখিত, আপলোড হয়নি। আবার চেষ্টা করুন।' + (why ? ' (' + why + ')' : ''));
   }
   URL.revokeObjectURL(it.url);
   busy = false; clip.disabled = false;
