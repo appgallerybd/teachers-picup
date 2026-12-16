@@ -100,16 +100,31 @@ const closePv = () => $('pv').classList.remove('show');
 $('pvx').onclick = () => { closePv(); if (picked) { URL.revokeObjectURL(picked.url); picked = null; } };
 
 /* ---- কম্প্রেস ও আপলোড ---- */
-async function compress(file) {
-  let bmp;
-  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
-  catch (e) {
-    bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
+const readDataURL = f => new Promise((res, rej) => {
+  const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f);
+});
+const imgFrom = src => new Promise((res, rej) => {
+  const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('decode')); im.src = src;
+});
+async function loadBitmap(file, url) {
+  try { return await createImageBitmap(file); } catch (e) {}
+  try { return await imgFrom(url); } catch (e) {}
+  return await imgFrom(await readDataURL(file));
+}
+/* ছবি ছোট করে JPEG বানায়; না পারলে মূল ছবিই পাঠায় */
+async function compress(it) {
+  try {
+    const bmp = await loadBitmap(it.f, it.url);
+    const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, s = Math.min(1, 1600 / Math.max(w, h));
+    const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    const u = c.toDataURL('image/jpeg', 0.82);
+    if (u.length < 100) throw new Error('canvas');
+    return { data: u.split(',')[1], mime: 'image/jpeg' };
+  } catch (e) {
+    const raw = await readDataURL(it.f);
+    return { data: raw.split(',')[1], mime: (it.f.type && it.f.type.indexOf('image/') === 0) ? it.f.type : 'image/jpeg' };
   }
-  const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, s = Math.min(1, 1600 / Math.max(w, h));
-  const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
-  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.82).split(',')[1];
 }
 async function post(payload) {
   /* কোনো কাস্টম হেডার নেই, তাই ব্রাউজার preflight (OPTIONS) পাঠায় না — Apps Script এটি সাপোর্ট করে না */
@@ -158,8 +173,8 @@ $('pvs').onclick = async () => {
 
   let ok = false, why = '';
   try {
-    const data = await compress(it.f); prog.set(10);
-    const payload = { code: teacher.code, data };
+    const c = await compress(it); prog.set(10);
+    const payload = { code: teacher.code, data: c.data, mime: c.mime };
     let cur = 10;
     const creep = setInterval(() => { cur += (88 - cur) * 0.05; prog.set(cur); }, 150);
     try {
@@ -167,7 +182,7 @@ $('pvs').onclick = async () => {
       catch (e) { await wait(900); await post(payload); }
       ok = true; prog.set(100);
     } finally { clearInterval(creep); }
-  } catch (e) { ok = false; why = String((e && e.message) || e).slice(0, 90); console.error(e); }
+  } catch (e) { ok = false; why = (e instanceof Error) ? e.message.slice(0, 90) : 'ছবি প্রসেস হয়নি'; console.error(e); }
 
   if (ok) {
     await prog.done; pic.classList.add('done');
