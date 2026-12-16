@@ -1,7 +1,11 @@
 /* ===== ফন্ট: fonts/SolimanLipi.ttf ===== */
 @font-face{
   font-family:'SolaimanLipi';
-  src:local('SolaimanLipi'),url('../fonts/SolimanLipi.ttf') format('truetype');
+  src:url('../fonts/SolimanLipi.ttf') format('truetype'),
+      url('../fonts/SolaimanLipi.ttf') format('truetype'),
+      url('../fonts/solimanlipi.ttf') format('truetype'),
+      url('../fonts/solaimanlipi.ttf') format('truetype'),
+      local('SolaimanLipi'),local('Solaiman Lipi');
   font-weight:normal;font-style:normal;font-display:swap;
 }
 :root{
